@@ -66,3 +66,40 @@ def test_ors_daily_quota_falls_back_without_waiting(monkeypatch, tmp_path, crite
     assert g.route("foot-walking", (-34.04, 151.07), (-34.03, 151.07)) is None
     assert g.route("driving-car", (-34.04, 151.07), (-34.03, 151.07)) is None
     assert len(calls) == 1 and not [s for s in sleeps if s > 0]
+
+
+def test_ors_calls_heigit_with_key_in_header(monkeypatch, tmp_path, criteria, stations):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.url.path.startswith("/pelias/"):
+            return httpx.Response(200, json={"features": [{"geometry": {"coordinates": [151.07, -34.04]}}]})
+        return httpx.Response(200, json=ROUTE)
+
+    g, _ = _geo(handler, monkeypatch, tmp_path, criteria, stations)
+    assert g.geocode("1 Aldgate Street, Sutherland NSW") == (-34.04, 151.07)
+    assert g.route("foot-walking", (-34.04, 151.07), (-34.03, 151.07)) == (1.5, 20.0)
+    geocode, route = calls
+    assert (geocode.url.host, geocode.url.path) == ("api.heigit.org", "/pelias/v1/search")
+    assert (route.url.host, route.url.path) == ("api.heigit.org", "/openrouteservice/v2/directions/foot-walking")
+    assert all(c.headers["Authorization"] == "key" and "api_key" not in c.url.params for c in calls)
+    assert g.ors_error is None
+
+
+def test_ors_gone_stops_calling_and_reports(monkeypatch, tmp_path, criteria, stations):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(410, text="<title>Deprecated HeiGIT API URL</title>")
+
+    g, _ = _geo(handler, monkeypatch, tmp_path, criteria, stations)
+    assert g.route("foot-walking", (-34.04, 151.07), (-34.03, 151.07)) is None
+    assert g.route("driving-car", (-34.04, 151.07), (-34.03, 151.07)) is None
+    assert len(calls) == 1
+    assert g.ors_error == "/openrouteservice/v2/directions/foot-walking returned 410"

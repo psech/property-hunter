@@ -146,6 +146,8 @@ def run(args: argparse.Namespace) -> int:
             changes.append(change)
         else:
             unchanged += 1
+    if geo.ors_error:  # distances were estimated, so walk/drive rules may have passed or dropped listings wrongly
+        failing.append(f"OpenRouteService ({geo.ors_error})")
     gone = store.mark_missing(seen, healthy)
     log.info("%d to notify, %d unchanged, %d outside criteria, %d gone", len(changes), unchanged, filtered, gone)
 

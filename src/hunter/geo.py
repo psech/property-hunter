@@ -15,7 +15,12 @@ from hunter.models import GeoMetrics, Listing
 
 log = logging.getLogger(__name__)
 
-ORS = "https://api.openrouteservice.org"
+# api.openrouteservice.org was retired on 2026-11-24 (410 Gone); same services and keys under HeiGIT.
+ORS = "https://api.heigit.org"
+ORS_GEOCODE = "/pelias/v1/search"
+ORS_DIRECTIONS = "/openrouteservice/v2/directions"
+# Statuses that won't fix themselves within a run: a moved/retired API or a rejected key.
+ORS_FATAL = {401, 403, 404, 410}
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "property-hunter/0.1 (+https://github.com/psech/property-hunter)"
 
@@ -62,12 +67,14 @@ class Geo:
         self.http = httpx.Client(timeout=20, headers={"User-Agent": USER_AGENT})
         self._last_nominatim = 0.0
         self._last_ors = 0.0
-        self._ors_exhausted = False  # set when the quota is used up: heuristics for the rest of the run
+        self._ors_exhausted = False  # set when ORS can't be used: heuristics for the rest of the run
+        self.ors_error: str | None = None  # why ORS stopped working, for the digest; quota limits aren't errors
 
     def _ors(self, method: str, path: str, **kwargs) -> dict | None:
         """One ORS call, kept under the per-minute limit and retried after a 429."""
         if not self.ors_key or self._ors_exhausted:
             return None
+        kwargs.setdefault("headers", {})["Authorization"] = self.ors_key  # not a URL param: URLs end up in logs
         for attempt in range(ORS_RETRIES + 1):
             wait = ORS_MIN_INTERVAL_S - (time.monotonic() - self._last_ors)
             if wait > 0:
@@ -92,6 +99,11 @@ class Geo:
                 log.info("ORS rate limit hit; waiting %.0fs", delay)
                 time.sleep(delay)
                 continue
+            if r.status_code in ORS_FATAL:
+                self.ors_error = f"{path} returned {r.status_code}"
+                log.error("ORS %s; using distance estimates for the rest of this run: %s", self.ors_error, r.text[:200])
+                self._ors_exhausted = True
+                return None
             if r.is_error:
                 log.warning("ORS %s returned %s: %s", path, r.status_code, r.text[:200])
                 return None
@@ -110,10 +122,7 @@ class Geo:
         return point
 
     def _geocode_ors(self, query: str) -> tuple[float, float] | None:
-        data = self._ors(
-            "GET", "/geocode/search",
-            params={"api_key": self.ors_key, "text": query, "boundary.country": "AU", "size": 1},
-        )
+        data = self._ors("GET", ORS_GEOCODE, params={"text": query, "boundary.country": "AU", "size": 1})
         features = (data or {}).get("features") or []
         if not features:
             return None
@@ -144,8 +153,7 @@ class Geo:
         if (hit := self.cache.get(key)) is not None:
             return tuple(hit) if hit else None
         data = self._ors(
-            "POST", f"/v2/directions/{profile}",
-            headers={"Authorization": self.ors_key},
+            "POST", f"{ORS_DIRECTIONS}/{profile}",
             json={"coordinates": [[a[1], a[0]], [b[1], b[0]]]},
         )
         try:
