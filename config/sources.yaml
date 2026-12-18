@@ -36,9 +36,10 @@ sources:
 
   - name: the-agency-sutherland-shire
     agency: The Agency Sutherland Shire
-    adapter: pushcreative
-    list_urls: ["https://theagency.com.au/properties-for-sale?office=250"]
-    notes: All listings on one page. No off-market page or alert sign-up.
+    adapter: theagency
+    notes: >-
+      Searched by the buyer's suburbs through the site's JSON API (any The Agency office), since the
+      December 2026 redesign dropped the per-office list. No off-market page or alert sign-up.
 
   - name: century-21-sutherland-shire
     agency: Century 21 Sutherland Shire

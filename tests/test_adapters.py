@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from hunter.adapters import agentpoint, boxdice, epl, eview, highland, houzez, pulse, pushcreative, raywhite, rex, sanders
+from hunter.adapters import agentpoint, boxdice, epl, eview, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
 from hunter.config import Source
 from hunter.models import ListingKind, PriceKind, PropertyType
 from hunter.sources.web import FetchError
@@ -427,3 +427,67 @@ def test_agentpoint_single_address_line():
 
     hidden = listings["8747272"]
     assert hidden.address is None and hidden.suburb == "Woolooware"
+
+
+THE_AGENCY_SUBURBS = ["Kirrawee", "Miranda", "Gymea", "Yangebup", "Kambah", "Cottesloe", "Margate", "Vasse"]
+
+
+def test_theagency():
+    data = json.loads((FIXTURES / "theagency_search.json").read_text())
+    fetcher = FakeFetcher([data])
+    source = Source(name="ta", agency="The Agency", adapter="theagency", buyer_suburbs=THE_AGENCY_SUBURBS)
+    listings = {listing.ref: listing for listing in theagency.collect(source, fetcher, None)}
+
+    url, params = fetcher.urls[0]
+    assert url == "https://theagency.com.au/wp-json/the-agency/v1/listings/search"
+    assert params["locations"] == "cottesloe-nsw,gymea-nsw,kambah-nsw,kirrawee-nsw,margate-nsw,miranda-nsw,vasse-nsw,yangebup-nsw"
+    assert params["mode"] == "for_sale" and params["include_under_offer"] == 1 and params["per_page"] == 60
+    assert len(listings) == 12
+
+    duplex = listings["386444"]
+    assert (duplex.address, duplex.suburb, duplex.postcode) == ("515a The Boulevarde", "Kirrawee", "2232")
+    assert duplex.property_type == PropertyType.DUPLEX and duplex.kind == ListingKind.FOR_SALE
+    assert (duplex.beds, duplex.baths, duplex.cars, duplex.land_m2) == (4, 3, 2, None)  # land 0: not given
+    assert (duplex.price.min, duplex.price.max) == (1_705_000, 1_760_000) and duplex.feed_price is None
+    assert duplex.url == "https://theagency.com.au/property/515a-the-boulevarde-kirrawee-nsw-2232-386444/"
+    assert duplex.lat == pytest.approx(-34.0244) and duplex.photo_url.startswith("https://storage.malcolm.")
+
+    contact = listings["385418"]
+    assert contact.price.kind == PriceKind.CONTACT_AGENT and contact.feed_price == 6_750_000
+    assert contact.property_type == PropertyType.OTHER and contact.land_m2 == 613  # "RESIDENTIAL": a block of units
+
+    no_date = listings["386377"]  # auction without a date yet
+    assert no_date.price.kind == PriceKind.AUCTION and no_date.price.text == "Auction Price on request"
+
+    dated = listings["406473"]
+    assert dated.price.text == "Auction 20 January at 6:00pm $1,700,000 +"
+
+    assert listings["417368"].kind == ListingKind.UNDER_OFFER
+    assert listings["399048"].address == "8/110 Marine Parade"
+    assert listings["409743"].address is None  # hide_address
+    assert listings["416843"].property_type == PropertyType.OTHER  # "AcreageSemi-rural", not a semi
+
+
+def test_theagency_pages_and_batches_suburbs():
+    hit = json.loads((FIXTURES / "theagency_search.json").read_text())["hits"][0]
+    page = lambda n, total: {"total": total, "hits": [{**hit, "id": n}], "degraded": False}  # noqa: E731
+    fetcher = FakeFetcher([page(1, 61), page(2, 61), page(3, 1)])
+    suburbs = ["Kirrawee"] + [f"Suburb {i}" for i in range(10)]
+    source = Source(name="ta", agency="The Agency", adapter="theagency", buyer_suburbs=suburbs)
+
+    listings = theagency.collect(source, fetcher, None)
+
+    assert [p["page"] for _, p in fetcher.urls] == [1, 2, 1]
+    assert [len(p["locations"].split(",")) for _, p in fetcher.urls] == [10, 10, 1]
+    assert sorted(listing.ref for listing in listings) == ["1", "2", "3"]
+
+
+@pytest.mark.parametrize("response, message", [
+    ({"total": 1, "hits": [{"id": 1, "suburb_or_town": "Perth", "display_address": "1 Hay Street, Perth"}]}, "ignored the suburb filter"),
+    ({"total": 0, "hits": [], "degraded": True}, "degraded"),
+    ({"code": "rest_invalid_param"}, "unexpected search response"),
+])
+def test_theagency_fails_loudly(response, message):
+    source = Source(name="ta", agency="The Agency", adapter="theagency", buyer_suburbs=["Kirrawee"])
+    with pytest.raises(FetchError, match=message):
+        theagency.collect(source, FakeFetcher([response]), None)

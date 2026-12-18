@@ -1,4 +1,4 @@
-"""Push Creative's CNS sites (The Agency, Century 21 Sutherland Shire) list every property for sale on
+"""Push Creative's CNS sites (Century 21 Sutherland Shire; The Agency until December 2026) list every property for sale on
 one page, as tiles carrying the address, rooms, land, status and price text.
 
 Detail pages add only a description and coordinates, and Century 21's coordinates can be wrong (a

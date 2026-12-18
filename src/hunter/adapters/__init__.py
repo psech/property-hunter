@@ -13,7 +13,7 @@ Adapter = Callable[[Source, Fetcher, Extractor], list[Listing]]
 
 
 def get_adapter(name: str) -> Adapter:
-    from hunter.adapters import agentpoint, boxdice, epl, eview, generic, highland, houzez, pulse, pushcreative, raywhite, rex, sanders
+    from hunter.adapters import agentpoint, boxdice, epl, eview, generic, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
 
     adapters: dict[str, Adapter] = {
         "agentpoint": agentpoint.collect,
@@ -28,6 +28,7 @@ def get_adapter(name: str) -> Adapter:
         "raywhite": raywhite.collect,
         "rex": rex.collect,
         "sanders": sanders.collect,
+        "theagency": theagency.collect,
     }
     if name not in adapters:
         raise KeyError(f"Unknown adapter {name!r}; known: {', '.join(sorted(adapters))}")
