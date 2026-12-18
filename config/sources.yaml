@@ -110,13 +110,13 @@ sources:
 
   - name: mcdonald-partners
     agency: McDonald Partners
-    adapter: epl
+    adapter: eagle
     list_urls: [https://www.mcdonaldpartners.com.au]
     notes: >
-      WordPress with Easy Property Listing, read from its REST API like Rosalie Douglas; about 440
-      posts, mostly sold, over five pages. Gymea office: Gymea, Gymea Bay, Kirrawee, Miranda, Grays
-      Point. Off-market listings are current ones priced "OFF MARKET". No alert sign-up; a paid
-      buyer's agent service at /bespoke-buying-service/.
+      Eagle Software since December 2026 (was WordPress with Easy Property Listing): every sale on
+      /buy, one page. Gymea office: Gymea, Gymea Bay, Kirrawee, Miranda, Grays Point. Off-market
+      listings were current ones priced "OFF MARKET". Alert sign-up ("Off Market Database",
+      promising off-market listings first) at /buyer-alerts.
 
   # Agentpoint (Reapit) WordPress sites: server-rendered cards, 18 per page, paged by path.
   - name: jre-property

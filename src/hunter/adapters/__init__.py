@@ -13,11 +13,12 @@ Adapter = Callable[[Source, Fetcher, Extractor], list[Listing]]
 
 
 def get_adapter(name: str) -> Adapter:
-    from hunter.adapters import agentpoint, boxdice, epl, eview, generic, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
+    from hunter.adapters import agentpoint, boxdice, eagle, epl, eview, generic, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
 
     adapters: dict[str, Adapter] = {
         "agentpoint": agentpoint.collect,
         "boxdice": boxdice.collect,
+        "eagle": eagle.collect,
         "epl": epl.collect,
         "eview": eview.collect,
         "generic": generic.collect,

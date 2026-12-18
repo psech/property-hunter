@@ -1,9 +1,10 @@
+import collections
 import json
 from pathlib import Path
 
 import pytest
 
-from hunter.adapters import agentpoint, boxdice, epl, eview, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
+from hunter.adapters import agentpoint, boxdice, eagle, epl, eview, highland, houzez, pulse, pushcreative, raywhite, rex, sanders, theagency
 from hunter.config import Source
 from hunter.models import ListingKind, PriceKind, PropertyType
 from hunter.sources.web import FetchError
@@ -491,3 +492,58 @@ def test_theagency_fails_loudly(response, message):
     source = Source(name="ta", agency="The Agency", adapter="theagency", buyer_suburbs=["Kirrawee"])
     with pytest.raises(FetchError, match=message):
         theagency.collect(source, FakeFetcher([response]), None)
+
+
+def test_eagle():
+    base = "https://www.mcdonaldpartners.com.au"
+    by_type = lambda *ids: "".join(f'<a href="/property?property_id={i}/x">x</a>' for i in ids)  # noqa: E731
+    pages = {
+        f"{base}/buy": (FIXTURES / "eagle_buy.html").read_text(encoding="utf-8"),
+        f"{base}/buy?property_type=House": by_type(1899521, 1899526, 1899527, 1899531, 1899535, 1899565),
+        f"{base}/buy?property_type=Villa": by_type(1899536, 1899574),
+    }
+    fetcher = SiteFetcher(pages)
+    source = Source(name="mp", agency="McDonald Partners", adapter="eagle", list_urls=[base])
+    listings = {listing.ref: listing for listing in eagle.collect(source, fetcher, None)}
+
+    assert len(listings) == 8
+    house = listings["1899521"]
+    assert (house.address, house.suburb) == ("228 Sylvania Road", "Miranda")
+    assert house.url == f"{base}/property?property_id=1899521/228-sylvania-road-miranda"
+    assert (house.beds, house.baths, house.cars, house.land_m2) == (3, 2, 4, 524)
+    assert house.price.kind == PriceKind.GUIDE and house.price.min == 1_200_000 and house.kind == ListingKind.FOR_SALE
+    assert house.property_type == PropertyType.HOUSE and house.photo_url.startswith("https://base64.eagleagent.com.au/")
+
+    villa = listings["1899536"]
+    assert villa.address == "2/237 Gymea Bay Road" and villa.suburb == "Gymea Bay"
+    assert villa.property_type == PropertyType.VILLA and villa.land_m2 is None and villa.beds == 1
+
+    assert listings["1899565"].price.min == 2_490_000  # "For Sale $2,490,000 to $2,590,000"
+    assert listings["1899527"].land_m2 == 581.7
+    assert listings["1899574"].address == "1/25-27 First Avenue"
+    assert len(fetcher.urls) == 3  # /buy, then House and Villa place all eight
+
+
+def test_eagle_type_left_unknown_when_no_search_has_it():
+    base = "https://www.mcdonaldpartners.com.au"
+    fetcher = SiteFetcher({f"{base}/buy": (FIXTURES / "eagle_buy.html").read_text(encoding="utf-8")})
+    fetcher.pages = collections.defaultdict(str, fetcher.pages)
+    source = Source(name="mp", agency="McDonald Partners", adapter="eagle", list_urls=[base])
+    assert {listing.property_type for listing in eagle.collect(source, fetcher, None)} == {None}
+    assert len(fetcher.urls) == 1 + len(eagle.TYPES)
+
+
+def test_eagle_stops_asking_once_every_type_is_known():
+    base = "https://www.mcdonaldpartners.com.au"
+    card = (FIXTURES / "eagle_buy.html").read_text(encoding="utf-8")
+    fetcher = SiteFetcher({f"{base}/buy": card, f"{base}/buy?property_type=House": card})
+    source = Source(name="mp", agency="McDonald Partners", adapter="eagle", list_urls=[base])
+    assert {listing.property_type for listing in eagle.collect(source, fetcher, None)} == {PropertyType.HOUSE}
+    assert len(fetcher.urls) == 2
+
+
+def test_eagle_no_cards():
+    base = "https://www.mcdonaldpartners.com.au"
+    source = Source(name="mp", agency="McDonald Partners", adapter="eagle", list_urls=[base])
+    with pytest.raises(FetchError, match="no property cards"):
+        eagle.collect(source, SiteFetcher({f"{base}/buy": "<html></html>"}), None)
